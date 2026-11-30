@@ -320,9 +320,12 @@ body.is-ready .search{transition-delay:.7s}
 /* ---------- ajustes finos ---------- */
 .pin--build{max-width:150px;overflow:hidden;text-overflow:ellipsis}
 @media (max-width:1000px){
-  .sheet__body{grid-template-rows:36svh 1fr}
+  /* Foto grande arriba; la ficha entera hace scroll y la información queda debajo */
+  .sheet__body{grid-template-rows:auto auto;height:100%;overflow-y:auto;overscroll-behavior:contain}
+  .gal{height:min(72svh,720px)}
+  .info{overflow:visible}
   .gal__thumbs img{height:48px;width:70px}
-  .info__cta{flex-wrap:nowrap;gap:8px;margin-top:0;box-shadow:0 -14px 14px var(--paper)}
+  .info__cta{bottom:0;flex-wrap:nowrap;gap:8px;margin-top:0;box-shadow:0 -14px 14px var(--paper)}
   .info__cta .btn{flex:1 1 0;min-width:0;padding:0 .6em;height:50px;font-size:.68rem;letter-spacing:.1em}
 }
 
