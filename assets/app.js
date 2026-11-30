@@ -301,7 +301,7 @@ function openSheet(id, push = true) {
     : [[p.beds, 'Recámaras'], [p.baths, 'Baños'], [p.park, 'Estac.'], [p.m2c && p.m2c.toLocaleString('es-MX') + ' m²', 'Construcción'], [p.m2t && p.m2t.toLocaleString('es-MX') + ' m²', 'Terreno']];
   $('#sheetBody').innerHTML = `
     <div class="gal">
-      <div class="gal__main">${img(imgs[0], p.title, true)}
+      <div class="gal__main"><div class="gal__bg" style="background-image:url('${esc(imgs[0])}')"></div>${img(imgs[0], p.title, true)}
         ${imgs.length > 1 ? `<button class="gal__nav" data-d="-1" aria-label="Foto anterior">←</button><button class="gal__nav" data-d="1" aria-label="Foto siguiente">→</button><span class="gal__n">1 / ${imgs.length}</span>` : ''}
       </div>
       ${imgs.length > 1 ? `<div class="gal__thumbs">${imgs.map((s, i) => `<img src="${esc(s)}" alt="" data-i="${i}" class="${i ? '' : 'is-on'}" onerror="this.remove()">`).join('')}</div>` : ''}
@@ -331,7 +331,8 @@ function openSheet(id, push = true) {
   let cur = 0;
   const go = i => {
     cur = (i + imgs.length) % imgs.length;
-    $('.gal__main img', sheet).src = imgs[cur];
+    const mi = $('.gal__main img', sheet); delete mi.dataset.alt; mi.onerror = () => __imgErr(mi); mi.src = imgs[cur];
+    $('.gal__bg', sheet).style.backgroundImage = `url('${imgs[cur]}')`;
     const n = $('.gal__n', sheet); if (n) n.textContent = `${cur + 1} / ${imgs.length}`;
     $$('.gal__thumbs img', sheet).forEach(t => t.classList.toggle('is-on', +t.dataset.i === cur));
   };
