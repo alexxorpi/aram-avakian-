@@ -361,7 +361,7 @@ $('#sheetClose').addEventListener('click', () => sheet.close());
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('is-on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('is-on'), 4200); }
 // Correo donde llegan los mensajes del formulario. La hoja «Configuración» (fila «Correo para mensajes»
 // o «Correo») tiene prioridad sobre este valor.
-const CORREO_MENSAJES = '';
+const CORREO_MENSAJES = 'bienesraices25012024@gmail.com';
 const correoDestino = () => {
   const c = String(DATA.cfg['correo para mensajes'] || DATA.cfg.correo || CORREO_MENSAJES || '').trim();
   return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c) ? c : '';
