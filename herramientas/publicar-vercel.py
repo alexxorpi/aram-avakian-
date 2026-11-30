@@ -7,7 +7,7 @@ La autenticación la pone el entorno (proxy) o la variable VERCEL_TOKEN.
 import hashlib, json, os, subprocess, sys, urllib.request, urllib.error
 
 API = "https://api.vercel.com"
-NOMBRE = "avakian-inmobiliaria"
+NOMBRE = "inmobiliaria-avakian"
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OMITIR = ("herramientas/", "capturas/", "LEEME.md", ".gitignore")
 
