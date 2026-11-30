@@ -359,24 +359,63 @@ $('#sheetClose').addEventListener('click', () => sheet.close());
 
 /* ---------- contacto ---------- */
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('is-on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('is-on'), 4200); }
+// Correo donde llegan los mensajes del formulario. La hoja «Configuración» (fila «Correo para mensajes»
+// o «Correo») tiene prioridad sobre este valor.
+const CORREO_MENSAJES = '';
+const correoDestino = () => {
+  const c = String(DATA.cfg['correo para mensajes'] || DATA.cfg.correo || CORREO_MENSAJES || '').trim();
+  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c) ? c : '';
+};
+function openWhatsApp(text) {
+  const wa = (DATA.cfg.whatsapp || '').replace(/\D/g, '');
+  if (!wa) return false;
+  window.open(`https://wa.me/${wa}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
+  return true;
+}
 function sendMessage(text) {
-  const wa = (DATA.cfg.whatsapp || '').replace(/\D/g, ''), mail = DATA.cfg.correo;
-  if (wa) { window.open(`https://wa.me/${wa}?text=${encodeURIComponent(text)}`, '_blank', 'noopener'); return true; }
+  if (openWhatsApp(text)) return true;
+  const mail = correoDestino();
   if (mail) { location.href = `mailto:${mail}?subject=${encodeURIComponent('Contacto desde el sitio web')}&body=${encodeURIComponent(text)}`; return true; }
   return false;
 }
 function ask(id) {
   const p = [...DATA.props, ...DATA.builds].find(x => x.id === id); if (!p) return;
   const text = `Hola, me interesa "${p.title}" (clave ${p.id}). ¿Me pueden dar más información?`;
-  if (!sendMessage(text)) { sheet.close(); $('#cfMsg').value = text; $('#contacto').scrollIntoView(); $('#contactForm [name=nombre]').focus({ preventScroll: true }); }
+  if (openWhatsApp(text)) return;
+  sheet.close();
+  $('#cfMsg').value = text;
+  $('#contactForm').dataset.propiedad = `${p.title} (${p.id})`;
+  $('#contacto').scrollIntoView();
+  $('#contactForm [name=nombre]').focus({ preventScroll: true });
 }
-$('#contactForm').addEventListener('submit', e => {
+$('#contactForm').addEventListener('submit', async e => {
   e.preventDefault();
-  const d = new FormData(e.target);
-  const text = `Hola, soy ${d.get('nombre')}.${d.get('telefono') ? ' Mi teléfono es ' + d.get('telefono') + '.' : ''}\nMe interesa: ${d.get('interes')}.\n${d.get('mensaje') || ''}`.trim();
-  $('#cfNote').textContent = sendMessage(text)
-    ? 'Se abrió tu aplicación de mensajes para enviar la solicitud.'
-    : 'Falta configurar el WhatsApp o el correo en la hoja «Configuración» del Excel.';
+  const f = e.target, d = new FormData(f), note = $('#cfNote'), btn = $('#cfBtn');
+  const text = `Hola, soy ${d.get('nombre')}.${d.get('telefono') ? ' Mi teléfono es ' + d.get('telefono') + '.' : ''}${d.get('correo') ? ' Mi correo es ' + d.get('correo') + '.' : ''}\nMe interesa: ${d.get('interes')}.\n${d.get('mensaje') || ''}`.trim();
+  const dest = correoDestino();
+  if (dest) {
+    btn.disabled = true; note.textContent = 'Enviando…';
+    try {
+      const r = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(dest)}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          _subject: `Nuevo mensaje del sitio · ${d.get('interes')} · ${d.get('nombre')}`,
+          _template: 'table', _captcha: 'false', _replyto: d.get('correo') || undefined,
+          Nombre: d.get('nombre'), Teléfono: d.get('telefono') || '—', Correo: d.get('correo') || '—',
+          'Le interesa': d.get('interes'), Propiedad: f.dataset.propiedad || '—', Mensaje: d.get('mensaje') || '—'
+        })
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || String(j.success) === 'false') throw new Error(j.message || r.status);
+      f.reset(); delete f.dataset.propiedad;
+      note.textContent = '¡Gracias! Recibimos tu mensaje y te contactaremos muy pronto.';
+      return;
+    } catch (err) {
+      note.textContent = 'No se pudo enviar desde aquí. Abriendo tu aplicación de mensajes…';
+    } finally { btn.disabled = false; }
+  }
+  if (sendMessage(text)) { if (!dest) note.textContent = 'Se abrió tu aplicación de mensajes para enviar la solicitud.'; }
+  else note.textContent = 'Por ahora no pudimos enviar tu mensaje. Intenta más tarde.';
 });
 
 /* ---------- eventos globales ---------- */
@@ -557,8 +596,62 @@ function intro() {
   introEl.addEventListener('click', reveal);
 }
 
+/* ---------- reels ---------- */
+let reelIO;
+function renderReels(list) {
+  const row = $('#reelsRow'), sec = $('#reels');
+  list = (Array.isArray(list) ? list : []).filter(r => r && r.video);
+  sec.hidden = !list.length;
+  $$('#navLinks a[href="#reels"]').forEach(l => { l.hidden = !list.length; });
+  if (!list.length) return;
+  row.innerHTML = list.map((r, i) => `
+    <button class="reel" data-reel="${i}" aria-label="Ver video: ${esc(r.titulo || '')}">
+      ${r.portada ? `<img src="${esc(r.portada)}" alt="" loading="lazy">` : ''}
+      <video muted loop playsinline preload="none" ${r.portada ? `poster="${esc(r.portada)}"` : ''} src="${esc(r.video)}"></video>
+      <span class="reel__bar"><i></i></span>
+      <span class="reel__play" aria-hidden="true"></span>
+      <span class="reel__meta">
+        <span class="reel__n">${String(i + 1).padStart(2, '0')}</span>
+        <span class="reel__t">${esc(r.titulo || '')}</span>
+        ${r.detalle ? `<span class="reel__d">${esc(r.detalle)}</span>` : ''}
+      </span>
+    </button>`).join('');
+  if (!$('.reels__note', sec)) row.insertAdjacentHTML('afterend', '<p class="reels__note">Decoración virtual con fines ilustrativos.</p>');
+  // vista previa en silencio solo mientras el video está en pantalla
+  if (reelIO) reelIO.disconnect();
+  reelIO = new IntersectionObserver(es => es.forEach(en => {
+    const card = en.target, v = $('video', card);
+    if (en.isIntersecting && !reduced) {
+      v.preload = 'auto';
+      v.play().then(() => card.classList.add('is-playing')).catch(() => {});
+    } else { v.pause(); }
+  }), { threshold: 0.35 });
+  $$('.reel', row).forEach(c => {
+    reelIO.observe(c);
+    const v = $('video', c), bar = $('.reel__bar i', c);
+    v.addEventListener('timeupdate', () => { if (v.duration) bar.style.width = (v.currentTime / v.duration * 100) + '%'; });
+    c.addEventListener('click', () => openReel(list[+c.dataset.reel], v));
+  });
+}
+const reelbox = $('#reelbox'), reelVideo = $('#reelboxVideo');
+function openReel(r, preview) {
+  $$('.reel video').forEach(v => v.pause());
+  reelVideo.src = r.video;
+  if (r.portada) reelVideo.poster = r.portada;
+  const start = preview && preview.currentTime > 1 ? preview.currentTime : 0;
+  reelVideo.addEventListener('loadedmetadata', () => { try { reelVideo.currentTime = start; } catch (e) {} }, { once: true });
+  reelVideo.muted = false;
+  $('#reelboxCap').textContent = [r.titulo, r.detalle].filter(Boolean).join(' · ');
+  reelbox.showModal();
+  reelVideo.play().catch(() => {});
+}
+reelbox.addEventListener('close', () => { reelVideo.pause(); reelVideo.src = ''; });
+reelbox.addEventListener('click', e => { if (e.target === reelbox) reelbox.close(); });
+$('#reelboxClose').addEventListener('click', () => reelbox.close());
+
 /* ---------- arranque ---------- */
 async function boot() {
+  fetch('datos/reels.json?v=' + Date.now(), { cache: 'no-store' }).then(r => r.json()).then(renderReels, () => renderReels([]));
   intro();
   observeReveals();
   try { LINKS = await (await fetch('datos/ubicaciones.json?v=' + Date.now(), { cache: 'no-store' })).json(); } catch (e) {}

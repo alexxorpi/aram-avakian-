@@ -1,0 +1,8 @@
+[
+  { "video": "reels/un-dia-en-torre-ventura.mp4", "portada": "reels/un-dia-en-torre-ventura.jpg",
+    "titulo": "Un día en Torre Ventura", "detalle": "Del primer café al atardecer frente al golf" },
+  { "video": "reels/aram-presenta-torre-ventura.mp4", "portada": "reels/aram-presenta-torre-ventura.jpg",
+    "titulo": "Aram te lo presenta", "detalle": "Recorrido y decoración virtual" },
+  { "video": "reels/de-dia-o-de-noche.mp4", "portada": "reels/de-dia-o-de-noche.jpg",
+    "titulo": "¿De día o de noche?", "detalle": "Sala, terraza y recámara en dos luces" }
+]

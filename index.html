@@ -39,6 +39,7 @@
   </a>
   <nav class="nav__links" id="navLinks">
     <a href="#destacadas">Destacadas</a>
+    <a href="#reels">Videos</a>
     <a href="#mapa">Mapa</a>
     <a href="#desarrollos">Desarrollos</a>
     <a href="#servicios">Servicios</a>
@@ -105,11 +106,27 @@
   <div class="rail" id="rail"></div>
 </section>
 
+<!-- ====== REELS ====== -->
+<section class="section section--dark reels" id="reels" hidden>
+  <div class="section__head" data-reveal>
+    <p class="eyebrow"><b>02</b> En video</p>
+    <h2>Vívelo <em>antes de visitarlo.</em></h2>
+    <p class="lede">Recorridos cortos de nuestras propiedades. Toca un video para verlo con sonido.</p>
+  </div>
+  <div class="reels__row" id="reelsRow"></div>
+</section>
+
+<dialog class="reelbox" id="reelbox" aria-label="Video">
+  <button class="reelbox__close" id="reelboxClose" aria-label="Cerrar">✕</button>
+  <video id="reelboxVideo" playsinline controls></video>
+  <p class="reelbox__cap" id="reelboxCap"></p>
+</dialog>
+
 <!-- ====== MAPA ====== -->
 <section class="mapsec" id="mapa">
   <div class="mapsec__list">
     <div class="mapsec__head">
-      <p class="eyebrow"><b>02</b> Explora en el mapa</p>
+      <p class="eyebrow"><b>03</b> Explora en el mapa</p>
       <h2>Encuentra tu lugar <em>en la ciudad.</em></h2>
       <div class="filters" id="filters">
         <div class="seg" id="fOp">
@@ -133,7 +150,7 @@
 <!-- ====== DESARROLLOS ====== -->
 <section class="section section--dark" id="desarrollos">
   <div class="section__head" data-reveal>
-    <p class="eyebrow"><b>03</b> Desarrollos</p>
+    <p class="eyebrow"><b>04</b> Desarrollos</p>
     <h2>Lo que se está <em>construyendo</em> en Tijuana.</h2>
     <p class="lede">Preventas, obra en proceso y proyectos listos para entrega. Sigue el avance de cada desarrollo.</p>
   </div>
@@ -143,7 +160,7 @@
 <!-- ====== SERVICIOS ====== -->
 <section class="section" id="servicios">
   <div class="section__head" data-reveal>
-    <p class="eyebrow"><b>04</b> Servicios</p>
+    <p class="eyebrow"><b>05</b> Servicios</p>
     <h2>Acompañamiento <em>de principio a fin.</em></h2>
   </div>
   <div class="services">
@@ -157,13 +174,14 @@
 <!-- ====== CONTACTO ====== -->
 <section class="section contact" id="contacto">
   <div class="contact__copy" data-reveal>
-    <p class="eyebrow"><b>05</b> Contacto</p>
+    <p class="eyebrow"><b>06</b> Contacto</p>
     <h2>Hablemos de tu <em>próxima propiedad.</em></h2>
     <ul class="contact__data" id="contactData"></ul>
   </div>
   <form class="contact__form" id="contactForm" data-reveal>
     <label><span>Nombre</span><input name="nombre" required autocomplete="name"></label>
     <label><span>Teléfono</span><input name="telefono" type="tel" autocomplete="tel"></label>
+    <label><span>Correo</span><input name="correo" type="email" autocomplete="email"></label>
     <label><span>Me interesa</span>
       <select name="interes"><option>Comprar</option><option>Rentar</option><option>Vender mi propiedad</option><option>Invertir en un desarrollo</option></select>
     </label>
