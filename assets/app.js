@@ -406,16 +406,21 @@ $('#contactForm').addEventListener('submit', async e => {
         })
       });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok || String(j.success) === 'false') throw new Error(j.message || r.status);
+      if (!r.ok || String(j.success) === 'false') throw new Error(String(j.message || r.status));
       f.reset(); delete f.dataset.propiedad;
       note.textContent = '¡Gracias! Recibimos tu mensaje y te contactaremos muy pronto.';
-      return;
     } catch (err) {
-      note.textContent = 'No se pudo enviar desde aquí. Abriendo tu aplicación de mensajes…';
+      // El mensaje no salió: nunca se abre Gmail ni otra app sin que la persona lo pida.
+      console.warn('[contacto]', err.message);
+      const activar = /activat/i.test(err.message);
+      if (activar) console.warn('[contacto] Falta activar el formulario: revisa el correo de FormSubmit en ' + dest);
+      if (openWhatsApp(text)) note.textContent = 'Te llevamos a WhatsApp para terminar de enviar tu mensaje.';
+      else note.innerHTML = 'No pudimos enviar tu mensaje en este momento. ' +
+        `<a href="mailto:${esc(dest)}?subject=${encodeURIComponent('Contacto desde el sitio web')}&body=${encodeURIComponent(text)}" style="text-decoration:underline">Escríbenos por correo</a> o intenta de nuevo en unos minutos.`;
     } finally { btn.disabled = false; }
+    return;
   }
-  if (sendMessage(text)) { if (!dest) note.textContent = 'Se abrió tu aplicación de mensajes para enviar la solicitud.'; }
-  else note.textContent = 'Por ahora no pudimos enviar tu mensaje. Intenta más tarde.';
+  note.textContent = sendMessage(text) ? 'Se abrió tu aplicación de mensajes para enviar la solicitud.' : 'Por ahora no pudimos enviar tu mensaje. Intenta más tarde.';
 });
 
 /* ---------- eventos globales ---------- */
