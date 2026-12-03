@@ -5,6 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Avakian · Grupo Inmobiliario en Tijuana</title>
 <meta name="description" content="Casas, departamentos y desarrollos en Tijuana, Baja California. Encuentra tu propiedad en el mapa.">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="es_MX">
+<meta property="og:title" content="Avakian · Grupo Inmobiliario en Tijuana">
+<meta property="og:description" content="Casas, departamentos y desarrollos en Tijuana, Baja California. Encuentra tu propiedad en el mapa.">
+<meta property="og:url" content="https://avakiangrupoinmobiliario.vercel.app/">
+<meta property="og:image" content="https://avakiangrupoinmobiliario.vercel.app/imagenes/tijuana-skyline.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://server.arcgisonline.com">
+<link rel="preconnect" href="https://drive.google.com">
 <meta name="theme-color" content="#222027">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
@@ -137,7 +146,7 @@
         <select id="fSort" aria-label="Ordenar"><option value="">Ordenar</option><option value="asc">Precio: menor a mayor</option><option value="desc">Precio: mayor a menor</option></select>
         <input id="fQ" type="search" placeholder="Buscar zona o palabra…" aria-label="Buscar">
       </div>
-      <p class="count" id="count"></p>
+      <p class="count"><span id="count" aria-live="polite"></span><button type="button" class="clear" id="fClear" hidden>Quitar filtros</button></p>
     </div>
     <div class="cards" id="cards"></div>
   </div>
@@ -204,6 +213,14 @@
 <dialog class="sheet" id="sheet" aria-label="Detalle de la propiedad">
   <button class="sheet__close" id="sheetClose" aria-label="Cerrar">✕</button>
   <div class="sheet__body" id="sheetBody"></div>
+</dialog>
+
+<dialog class="light" id="light" aria-label="Fotos">
+  <div class="light__track" id="lightTrack"></div>
+  <p class="light__n" id="lightN"></p>
+  <button class="light__b light__x" data-l="x" aria-label="Cerrar fotos">✕</button>
+  <button class="light__b light__a" data-l="-1" aria-label="Foto anterior">←</button>
+  <button class="light__b light__a light__a--r" data-l="1" aria-label="Foto siguiente">→</button>
 </dialog>
 
 <div class="dropzone" id="dropzone"><p>Suelta el Excel para ver una vista previa</p></div>

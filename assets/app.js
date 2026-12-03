@@ -9,6 +9,10 @@
 // Vacío = el sitio usa el Excel local de la carpeta «datos».
 const FUENTE = 'https://script.google.com/macros/s/AKfycby2pUkM5KCagiPZWLdHrcZzXT6AiKU01drheoxbA2L3tXIdFreXCawTcwMVJQsLybX0xQ/exec';
 const EXCEL = 'datos/propiedades.xlsx';
+// Copia de la hoja incluida en el sitio: se muestra al instante mientras responde la hoja en vivo.
+const RESPALDO = 'datos/respaldo.json';
+// Coordenadas que la tarea de GitHub actualiza sola; así llegan al sitio sin volver a publicarlo.
+const PINES = 'https://raw.githubusercontent.com/alexxorpi/aram-avakian-/main/datos/ubicaciones.json';
 // Ubicaciones de respaldo por ID, para filas que aún no tienen coordenadas en la hoja.
 // Lo que se escriba en la columna «Ubicación» de la hoja siempre tiene prioridad.
 const UBICACIONES = {};
@@ -53,6 +57,7 @@ function parseLoc(v) {
   if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
   return [lng, lat];
 }
+const sized = (u, w) => String(u).replace(/([?&]sz=w)\d+/, '$1' + w);
 const driveImg = id => `https://drive.google.com/thumbnail?id=${id}&sz=w1600`;
 const imgSrc = s => {
   const d = s.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:[\w=&]*&)?id=|thumbnail\?id=)([\w-]{20,})/);
@@ -107,16 +112,28 @@ function parseSheets(wb, fotos) {
     // Si faltan columnas, se deducen del texto de la descripción (ej. «3 recámaras y 3 baños»).
     const txt = norm(field(r, 'titulo') + ' ' + field(r, 'descripcion'));
     const guess = re => { const m = txt.match(re); return m ? +m[1] : null; };
+    // Los baños se buscan en el texto original para respetar medios baños (ej. «2.5 baños»).
+    const guessBaths = () => {
+      const t = (field(r, 'titulo') + ' ' + field(r, 'descripcion')).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+      const m = t.match(/(?<![\d.,])(\d{1,2}(?:[.,]5)?)\s+banos?\b/);
+      return m ? +m[1].replace(',', '.') : null;
+    };
+    const limpio = String(field(r, 'descripcion')).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    const dato = re => { const m = limpio.match(re); return m ? +m[1] : null; };
+    // Si en «Zona» se escribió la dirección completa, se muestra solo la colonia.
+    const zTxt = String(field(r, 'zona')), zPartes = zTxt.split(',').map(x => x.trim()), zDir = zPartes.length >= 3;
+    const dirTxt = safeUrl(field(r, 'direccion')) ? '' : String(field(r, 'direccion'));
     const tipoTxt = [['Departamento', /\b(departamento|depa|penthouse|loft)\b/], ['Casa', /\b(casa|residencia)\b/], ['Terreno', /\b(terreno|lote)\b/],
       ['Oficina', /\boficinas?\b/], ['Local', /\blocal\b/], ['Bodega', /\bbodega\b/]].find(t => t[1].test(txt));
     return {
       kind: 'prop', id: String(field(r, 'id') || 'P' + (i + 1)), title: String(field(r, 'titulo')), op,
       tipo: String(field(r, 'tipo') || (tipoTxt ? tipoTxt[0] : 'Propiedad')), price: num(field(r, 'precio')), cur: String(field(r, 'moneda') || 'MXN').toUpperCase(),
-      zone: String(field(r, 'zona')), address: safeUrl(field(r, 'direccion')) ? '' : String(field(r, 'direccion')),
+      zone: zDir ? zPartes[1] : zTxt, address: dirTxt || (zDir ? zTxt : ''),
+      maps: safeUrl(field(r, 'ubicacion')) || safeUrl(field(r, 'direccion')),
       loc: linkLoc(field(r, 'ubicacion')) || linkLoc(field(r, 'direccion')),
       beds: num(field(r, 'recamaras')) ?? guess(/\b(\d{1,2}) (?:recamaras?|habitaciones|habitacion|cuartos)\b/),
-      baths: num(field(r, 'banos')) ?? guess(/\b(\d{1,2}) banos?\b/), park: num(field(r, 'estacionamientos')),
-      m2c: num(field(r, 'construccion')), m2t: num(field(r, 'terreno')), desc: String(field(r, 'descripcion')),
+      baths: num(field(r, 'banos')) ?? guessBaths(), park: num(field(r, 'estacionamientos')) ?? dato(/(?<![\d.])(\d{1,2})\s+(?:cajones de )?estacionamientos?\b/),
+      m2c: num(field(r, 'construccion')) ?? dato(/(?<![\d.])(\d{2,4})\s*m(?:²|2) de construccion/), m2t: num(field(r, 'terreno')), desc: String(field(r, 'descripcion')),
       amen: list(field(r, 'amenidades')), imgs: [], video: safeUrl(field(r, 'video')),
       feat: norm(field(r, 'destacada')).startsWith('s'), estatus, off: /vendid|rentad/.test(norm(estatus)), raw: r
     };
@@ -140,6 +157,7 @@ let DATA = { props: [], builds: [], cfg: {} };
 let LINKS = {};   // links de Google Maps ya convertidos a coordenadas (datos/ubicaciones.json)
 const linkLoc = v => parseLoc(v) || parseLoc(LINKS[String(v ?? '').trim()]);
 const F = { op: '', tipo: '', rec: 0, sort: '', q: '' };
+let pushed = false;
 let map, markers = new Map(), popup, miniMap, useHeroVideo = () => {}, heroVideoSet = '';
 
 const priceLabel = p => p.kind === 'build'
@@ -150,7 +168,7 @@ const specsHtml = p => [
   p.m2c ? `<span><b>${p.m2c.toLocaleString('es-MX')}</b> m²</span>` : (p.m2t ? `<span><b>${p.m2t.toLocaleString('es-MX')}</b> m² terreno</span>` : '')
 ].join('');
 const cover = p => p.imgs[0] || PLACEHOLDER;
-const img = (src, alt, eager) => `<img src="${esc(src)}" alt="${esc(alt)}" ${eager ? '' : 'loading="lazy"'} onerror="__imgErr(this)">`;
+const img = (src, alt, eager, w = 1600) => `<img decoding="async" src="${esc(sized(src, w))}" alt="${esc(alt)}" ${eager ? '' : 'loading="lazy"'} onerror="__imgErr(this)">`;
 
 /* ---------- render ---------- */
 function applyConfig() {
@@ -177,8 +195,10 @@ function applyConfig() {
 function fillOptions() {
   const tipos = [...new Set(DATA.props.map(p => p.tipo))].sort();
   const opts = tipos.map(t => `<option value="${esc(norm(t))}">${esc(t)}</option>`).join('');
+  const antes = [$('#hsTipo').value, $('#fTipo').value];
   $('#hsTipo').innerHTML = '<option value="">Cualquiera</option>' + opts;
   $('#fTipo').innerHTML = '<option value="">Tipo</option>' + opts;
+  $('#hsTipo').value = antes[0]; $('#fTipo').value = antes[1];
   $('#zonas').innerHTML = [...new Set(DATA.props.map(p => p.zone).filter(Boolean))].sort().map(z => `<option value="${esc(z)}">`).join('');
 }
 
@@ -188,7 +208,7 @@ function renderFeatured() {
   $('#destacadas').hidden = !feats.length;
   $('#rail').innerHTML = feats.map(p => `
     <button class="feat" data-open="${esc(p.id)}">
-      <div class="feat__img">${img(cover(p), p.title)}
+      <div class="feat__img">${img(cover(p), p.title, false, 1200)}
         <div class="feat__over">
           <span class="tag tag--accent">${p.op === 'renta' ? 'En renta' : 'En venta'}</span>
           <h3>${esc(p.title)}</h3>
@@ -211,9 +231,10 @@ function filtered() {
 function renderCards() {
   const r = filtered();
   $('#count').textContent = r.length === 1 ? '1 propiedad' : `${r.length} propiedades`;
+  $('#fClear').hidden = !(F.op || F.tipo || F.rec || F.q);
   $('#cards').innerHTML = r.length ? r.map(p => `
     <button class="card ${p.off ? 'is-off' : ''}" data-open="${esc(p.id)}" data-id="${esc(p.id)}">
-      <div class="card__img">${img(cover(p), p.title)}
+      <div class="card__img">${img(cover(p), p.title, false, 800)}
         <div class="card__tags"><span class="tag">${p.op === 'renta' ? 'Renta' : 'Venta'}</span>${p.estatus && norm(p.estatus) !== 'disponible' ? `<span class="tag tag--dark">${esc(p.estatus)}</span>` : ''}</div>
       </div>
       <div class="card__body">
@@ -281,7 +302,7 @@ function syncMarkers(props, fit) {
 }
 function showPopup(p) {
   const el = document.createElement('button'); el.className = 'pop'; el.dataset.open = p.id;
-  el.innerHTML = `${img(cover(p), p.title, true)}<div><small>${esc(p.kind === 'build' ? p.etapa : [p.tipo, p.zone].filter(Boolean).join(' · '))}</small><span>${esc(p.title)}</span><b>${priceLabel(p)}</b></div>`;
+  el.innerHTML = `${img(cover(p), p.title, true, 600)}<div><small>${esc(p.kind === 'build' ? p.etapa : [p.tipo, p.zone].filter(Boolean).join(' · '))}</small><span>${esc(p.title)}</span><b>${priceLabel(p)}</b></div>`;
   popup.setLngLat(p.loc).setDOMContent(el).addTo(map);
   map.easeTo({ center: p.loc, offset: [0, 110], duration: 600 });
 }
@@ -291,7 +312,24 @@ function hot(id, on) {
 }
 
 /* ---------- ficha de detalle ---------- */
-const sheet = $('#sheet');
+const sheet = $('#sheet'), light = $('#light');
+// Convierte el texto de la hoja en títulos, listas y párrafos fáciles de leer.
+function descHtml(t) {
+  const L = String(t).split('\n').map(x => x.trim()); let out = '', li = [];
+  const flush = () => { if (li.length) out += `<ul>${li.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`; li = []; };
+  L.forEach((x, i) => {
+    if (!x) return;
+    const bullet = /^[*•\-–✓✔]\s*/.test(x), c = x.replace(/^[*•\-–✓✔]\s*/, '').trim(); if (!c) return;
+    const next = L.slice(i + 1).find(Boolean) || '';
+    const caps = /[A-ZÁÉÍÓÚÑ]{3}/.test(c) && c === c.toUpperCase() && c.length < 90;
+    if (caps && c.includes('|')) return flush();      // repite el título de la propiedad
+    const head = !bullet && (caps ? !/\d{3}/.test(c) : c.length < 45 && !/[.,;]$/.test(c) && (/:$/.test(c) || /^[*•]/.test(next)));
+    if (head) { flush(); const k = c.replace(/:$/, ''); out += `<h4>${esc(caps ? k.charAt(0) + k.slice(1).toLowerCase() : k)}</h4>`; }
+    else if (bullet || (c.length < 60 && !/\.$/.test(c) && !/:/.test(c))) li.push(c);
+    else { flush(); out += `<p>${esc(c)}</p>`; }
+  });
+  flush(); return out;
+}
 function openSheet(id, push = true) {
   const p = [...DATA.props, ...DATA.builds].find(x => x.id === id); if (!p) return;
   const imgs = p.imgs.length ? p.imgs : [PLACEHOLDER];
@@ -304,7 +342,7 @@ function openSheet(id, push = true) {
       <div class="gal__main"><div class="gal__bg" style="background-image:url('${esc(imgs[0])}')"></div>${img(imgs[0], p.title, true)}
         ${imgs.length > 1 ? `<button class="gal__nav" data-d="-1" aria-label="Foto anterior">←</button><button class="gal__nav" data-d="1" aria-label="Foto siguiente">→</button><span class="gal__n">1 / ${imgs.length}</span>` : ''}
       </div>
-      ${imgs.length > 1 ? `<div class="gal__thumbs">${imgs.map((s, i) => `<img src="${esc(s)}" alt="" data-i="${i}" class="${i ? '' : 'is-on'}" onerror="this.remove()">`).join('')}</div>` : ''}
+      ${imgs.length > 1 ? `<div class="gal__thumbs">${imgs.map((s, i) => `<img src="${esc(sized(s, 300))}" alt="Foto ${i + 1}" loading="lazy" data-i="${i}" class="${i ? '' : 'is-on'}" onerror="this.remove()">`).join('')}</div>` : ''}
     </div>
     <div class="info">
       <div class="info__tags">
@@ -312,39 +350,53 @@ function openSheet(id, push = true) {
         ${!isB ? `<span class="tag tag--dark">${esc(p.tipo)}</span>` : ''}
         ${!isB && norm(p.estatus) !== 'disponible' ? `<span class="tag tag--dark">${esc(p.estatus)}</span>` : ''}
       </div>
-      <p class="info__zone">${esc([p.zone, p.address].filter(Boolean).join(' · '))}</p>
+      <p class="info__zone">${esc(p.address || p.zone)}</p>
       <h3>${esc(p.title)}</h3>
       <p class="info__price">${priceLabel(p)}</p>
       ${isB ? progressHtml(p) : ''}
       <div class="grid4">${facts.filter(f => f[0]).map(f => `<div><b>${esc(f[0])}</b><small>${f[1]}</small></div>`).join('')}</div>
-      ${p.desc ? `<p class="info__desc">${esc(p.desc)}</p>` : ''}
+      ${p.desc ? `<div class="info__desc">${descHtml(p.desc)}</div>` : ''}
       ${p.amen.length ? `<ul class="chips">${p.amen.map(a => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}
       ${p.loc ? '<div class="info__map" id="miniMap"></div>' : ''}
+      ${p.maps || p.loc ? `<a class="link" href="${esc(p.maps || `https://www.google.com/maps?q=${p.loc[1]},${p.loc[0]}`)}" target="_blank" rel="noopener">Cómo llegar en Google Maps</a>` : ''}
       <div class="info__cta">
         <button class="btn btn--accent" data-ask="${esc(p.id)}">${isB ? 'Solicitar información' : 'Agendar visita'}</button>
         ${p.video ? `<a class="btn btn--ghost" href="${esc(p.video)}" target="_blank" rel="noopener">Ver video</a>` : ''}
         ${p.brochure ? `<a class="btn btn--ghost" href="${esc(p.brochure)}" target="_blank" rel="noopener">Brochure</a>` : ''}
         <button class="btn btn--ghost" data-share="${esc(p.id)}">Compartir</button>
       </div>
-      <p style="font-size:.74rem;color:var(--mute)">Clave: ${esc(p.id)}</p>
+      <p class="info__key">Clave: ${esc(p.id)}</p>
     </div>`;
   let cur = 0;
   const go = i => {
     cur = (i + imgs.length) % imgs.length;
-    const mi = $('.gal__main img', sheet); delete mi.dataset.alt; mi.onerror = () => __imgErr(mi); mi.src = imgs[cur];
+    const mi = $('.gal__main img', sheet); [1, -1].forEach(d => { new Image().src = imgs[(cur + d + imgs.length) % imgs.length]; }); delete mi.dataset.alt; mi.onerror = () => __imgErr(mi); mi.src = imgs[cur];
     $('.gal__bg', sheet).style.backgroundImage = `url('${imgs[cur]}')`;
     const n = $('.gal__n', sheet); if (n) n.textContent = `${cur + 1} / ${imgs.length}`;
     $$('.gal__thumbs img', sheet).forEach(t => t.classList.toggle('is-on', +t.dataset.i === cur));
+    const on = $('.gal__thumbs .is-on', sheet); if (on) { const b = on.parentElement; b.scrollTo({ left: on.offsetLeft - b.clientWidth / 2 + on.clientWidth / 2, behavior: reduced ? 'auto' : 'smooth' }); }
   };
   sheet.onclick = e => {
     const nav = e.target.closest('.gal__nav'); if (nav) return go(cur + +nav.dataset.d);
     const th = e.target.closest('.gal__thumbs img'); if (th) return go(+th.dataset.i);
+    if (e.target.closest('.gal__main img') && !slid) return openLight(imgs, cur);
     if (e.target === sheet) sheet.close();
   };
+  // deslizar con el dedo para cambiar de foto
+  const gm = $('.gal__main', sheet); let sx = 0, sy = 0, slid = false;
+  gm.addEventListener('touchstart', e => { slid = false; sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+  gm.addEventListener('touchend', e => {
+    const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+    if (imgs.length > 1 && Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5) { slid = true; go(cur + (dx < 0 ? 1 : -1)); setTimeout(() => { slid = false; }, 400); }
+  }, { passive: true });
   sheet.onkeydown = e => { if (e.key === 'ArrowRight') go(cur + 1); if (e.key === 'ArrowLeft') go(cur - 1); };
-  if (!sheet.open) sheet.showModal();
+  $('#sheetBody').scrollTop = 0;
+  const abierta = sheet.open;
+  if (!abierta) sheet.showModal();
+  document.documentElement.classList.add('is-locked');
   $$('.progress__bar i', sheet).forEach(i => requestAnimationFrame(() => i.style.width = i.dataset.w + '%'));
-  if (push) history.replaceState(null, '', '#p=' + encodeURIComponent(p.id));
+  const url = '#p=' + encodeURIComponent(p.id);
+  if (push && !abierta) { history.pushState(null, '', url); pushed = true; } else if (push) history.replaceState(null, '', url);
   if (p.loc && window.maplibregl) {
     try {
       miniMap?.remove();
@@ -354,7 +406,30 @@ function openSheet(id, push = true) {
     } catch (e) { /* sin WebGL: se omite el mini mapa */ }
   }
 }
-sheet.addEventListener('close', () => { miniMap?.remove(); miniMap = null; if (location.hash.startsWith('#p=')) history.replaceState(null, '', location.pathname + location.search); });
+sheet.addEventListener('close', () => { 
+  miniMap?.remove(); miniMap = null; document.documentElement.classList.remove('is-locked');
+  if (!location.hash.startsWith('#p=')) { pushed = false; return; }
+  if (pushed) { pushed = false; history.back(); } else history.replaceState(null, '', location.pathname + location.search);
+});
+// El botón «atrás» del teléfono cierra la ficha en lugar de salir del sitio.
+addEventListener('popstate', () => {
+  if (light.open) light.close();
+  const m = location.hash.match(/^#p=(.+)/);
+  if (m) openSheet(decodeURIComponent(m[1]), false); else if (sheet.open) sheet.close();
+});
+/* fotos a pantalla completa */
+const track = $('#lightTrack');
+const lightI = () => Math.round(track.scrollLeft / (track.clientWidth || 1));
+const lightN = () => { $('#lightN').textContent = `${lightI() + 1} / ${track.children.length}`; };
+const lightStep = d => { const n = track.children.length; track.scrollTo({ left: ((lightI() + d + n) % n) * track.clientWidth, behavior: reduced ? 'auto' : 'smooth' }); };
+function openLight(imgs, i) {
+  track.innerHTML = imgs.map((x, k) => `<div><img src="${esc(sized(x, 2000))}" alt="Foto ${k + 1}" ${Math.abs(k - i) > 1 ? 'loading="lazy"' : ''} onerror="__imgErr(this)"></div>`).join('');
+  light.classList.toggle('is-one', imgs.length < 2);
+  light.showModal(); track.scrollLeft = i * track.clientWidth; lightN();
+}
+track.addEventListener('scroll', lightN, { passive: true });
+light.addEventListener('click', e => { const b = e.target.closest('[data-l]'); if (b) { if (b.dataset.l === 'x') light.close(); else lightStep(+b.dataset.l); } });
+light.addEventListener('keydown', e => { if (e.key === 'ArrowRight') { e.preventDefault(); lightStep(1); } if (e.key === 'ArrowLeft') { e.preventDefault(); lightStep(-1); } });
 $('#sheetClose').addEventListener('click', () => sheet.close());
 
 /* ---------- contacto ---------- */
@@ -382,8 +457,11 @@ function ask(id) {
   const p = [...DATA.props, ...DATA.builds].find(x => x.id === id); if (!p) return;
   const text = `Hola, me interesa "${p.title}" (clave ${p.id}). ¿Me pueden dar más información?`;
   if (openWhatsApp(text)) return;
+  // se quita el #p= antes de cerrar para que «atrás» no mueva la página lejos del formulario
+  history.replaceState(null, '', location.pathname + location.search); pushed = false;
   sheet.close();
   $('#cfMsg').value = text;
+  $('#contactForm [name=interes]').value = p.kind === 'build' ? 'Invertir en un desarrollo' : p.op === 'renta' ? 'Rentar' : 'Comprar';
   $('#contactForm').dataset.propiedad = `${p.title} (${p.id})`;
   $('#contacto').scrollIntoView();
   $('#contactForm [name=nombre]').focus({ preventScroll: true });
@@ -391,6 +469,7 @@ function ask(id) {
 $('#contactForm').addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target, d = new FormData(f), note = $('#cfNote'), btn = $('#cfBtn');
+  if (!String(d.get('telefono')).trim() && !String(d.get('correo')).trim()) { note.textContent = 'Escribe tu teléfono o tu correo para poder responderte.'; f.elements.telefono.focus(); return; }
   const text = `Hola, soy ${d.get('nombre')}.${d.get('telefono') ? ' Mi teléfono es ' + d.get('telefono') + '.' : ''}${d.get('correo') ? ' Mi correo es ' + d.get('correo') + '.' : ''}\nMe interesa: ${d.get('interes')}.\n${d.get('mensaje') || ''}`.trim();
   const dest = correoDestino();
   if (dest) {
@@ -443,10 +522,15 @@ $('#fTipo').addEventListener('change', e => { F.tipo = e.target.value; renderCar
 $('#fRec').addEventListener('change', e => { F.rec = +e.target.value; renderCards(); });
 $('#fSort').addEventListener('change', e => { F.sort = e.target.value; renderCards(); });
 $('#fQ').addEventListener('input', e => { F.q = e.target.value; renderCards(); });
+$('#fClear').addEventListener('click', () => {
+  Object.assign(F, { op: '', tipo: '', rec: 0, q: '' });
+  setSeg($('#fOp'), ''); $('#fTipo').value = ''; $('#fRec').value = '0'; $('#fQ').value = ''; renderCards();
+});
 let heroOp = '';
 $('.search__tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; heroOp = b.dataset.op; setSeg($('.search__tabs'), heroOp); });
 $('#heroSearch').addEventListener('submit', e => {
   e.preventDefault();
+  F.rec = 0; $('#fRec').value = '0';
   F.op = heroOp; F.tipo = $('#hsTipo').value; F.q = $('#hsZona').value;
   setSeg($('#fOp'), F.op); $('#fTipo').value = F.tipo; $('#fQ').value = F.q;
   renderCards(); $('#mapa').scrollIntoView();
@@ -536,11 +620,15 @@ new IntersectionObserver(([en]) => { heroInView = en.isIntersecting; heroMapCtl(
 function intro() {
   const introEl = $('#intro'), bar = $('.intro__bar i'), alt = $('#heroAlt'), cut = $('#introCut'), fill = $('#introFill');
   let hero, done = false, started = false, flown = false, orbiting = false, t0 = performance.now();
-  const MIN = reduced ? 300 : 2300, MAX = 6500;
+  let vista = false;
+  try { vista = !!sessionStorage.getItem('avk-intro'); sessionStorage.setItem('avk-intro', '1'); } catch (e) {}
+  const salta = reduced || vista || location.hash.length > 1;      // la animación sale una vez por visita
+  const MIN = salta ? 0 : 1500, MAX = salta ? 80 : 3200;
+  if (salta) document.body.classList.add('sin-intro');   // texto visible de inmediato
   const altitude = z => Math.round(40075016 * Math.cos(32.5 * Math.PI / 180) / Math.pow(2, z + 1) * 1.2 / 10) * 10;   // aprox. en metros
   const showAlt = () => { if (hero) alt.textContent = 'Altitud ' + altitude(hero.getZoom()).toLocaleString('es-MX') + ' m'; };
 
-  const canOrbit = () => hero && started && !reduced && heroInView && sceneIdx === 0;
+  const canOrbit = () => hero && started && innerWidth > 820 && !reduced && heroInView && sceneIdx === 0;
   const orbit = () => { if (!canOrbit() || orbiting) return; orbiting = true; hero.easeTo({ bearing: hero.getBearing() + 90, duration: 150000, easing: t => t, essential: true }); };
   heroMapCtl = () => {
     if (!hero || !started) return;
@@ -551,7 +639,7 @@ function intro() {
   const fly = () => {
     started = true; if (!hero) return;
     if (reduced) { hero.jumpTo(HERO_END); showAlt(); return; }
-    hero.flyTo({ ...HERO_END, duration: 9500, curve: 1.1, essential: true, easing: t => 1 - Math.pow(1 - t, 3) });
+    hero.flyTo({ ...HERO_END, duration: 7000, curve: 1.1, essential: true, easing: t => 1 - Math.pow(1 - t, 3) });
   };
   const ready = () => { document.body.classList.remove('is-loading'); document.body.classList.add('is-ready'); onScroll(); };
   const finish = () => { introEl.classList.add('is-done'); scenesOn = true; scheduleScene(); };
@@ -560,10 +648,10 @@ function intro() {
     if (done) return; done = true; bar.style.width = '100%';
     let ox, oy;
     try { const r = cut.getExtentOfChar(1); ox = r.x + r.width / 2; oy = r.y + r.height * 0.42; } catch (e) { ox = null; }
-    if (reduced || ox == null || !isFinite(ox)) { ready(); fly(); finish(); return; }
+    if (salta || ox == null || !isFinite(ox)) { ready(); fly(); finish(); return; }
     // 1) las letras se vuelven ventana  2) la cámara atraviesa la «V»
     introEl.classList.add('is-open');
-    const A = 520, B = 1650, s0 = performance.now(); let flew = false, shown = false;
+    const A = 420, B = 1200, s0 = performance.now(); let flew = false, shown = false;
     const step = now => {
       const t = now - s0, k = Math.min(1, t / A);
       cut.setAttribute('fill-opacity', k); fill.style.opacity = 1 - k;
@@ -589,7 +677,7 @@ function intro() {
   };
 
   try {
-    hero = new maplibregl.Map({ container: 'heroMap', style: SAT_STYLE, center: [-117.09, 32.47], zoom: 10.4, pitch: 0, bearing: 0,
+    hero = new maplibregl.Map({ container: 'heroMap', pixelRatio: Math.min(devicePixelRatio || 1, 1.25), style: SAT_STYLE, center: [-117.09, 32.47], zoom: 10.4, pitch: 0, bearing: 0,
       interactive: false, attributionControl: { compact: false }, maxPitch: 70, fadeDuration: 400 });
     hero.on('move', showAlt); showAlt();
     hero.once('idle', tryReveal);
@@ -662,12 +750,33 @@ async function boot() {
   try { LINKS = await (await fetch('datos/ubicaciones.json?v=' + Date.now(), { cache: 'no-store' })).json(); } catch (e) {}
   let ok = false;
   if (FUENTE) {
-    const use = j => { DATA = parseSheets(j.hojas, j.fotos || {}); ok = true; };
-    try { const c = JSON.parse(localStorage.getItem('avk-datos')); if (c && c.hojas) { use(c); renderAll(); } } catch (e) {}
-    try {
-      const j = await (await fetch(FUENTE, { redirect: 'follow' })).json();
-      if (j && j.hojas) { use(j); try { localStorage.setItem('avk-datos', JSON.stringify(j)); } catch (e) {} }
-    } catch (e) {}
+    let last = null;
+    const use = j => { DATA = parseSheets(j.hojas, j.fotos || {}); last = j; ok = true; };
+    // Ubicaciones nuevas: si GitHub tiene alguna que el sitio aún no trae, se agrega al mapa.
+    fetch(PINES, { cache: 'no-store' }).then(x => { if (!x.ok) throw new Error(x.status); return x.json(); }).then(x => {
+      if (Object.keys(x).every(k => LINKS[k] === x[k])) return;
+      Object.assign(LINKS, x);
+      if (last) { use(last); renderAll(); }
+    }).catch(() => {});
+    // Copia inmediata: la más reciente entre la de este dispositivo y la incluida en el sitio.
+    const copias = [];
+    try { copias.push(JSON.parse(localStorage.getItem('avk-datos'))); } catch (e) {}
+    try { copias.push(await (await fetch(RESPALDO)).json()); } catch (e) {}
+    const copia = copias.filter(c => c && c.hojas).sort((a, b) => String(b.actualizado).localeCompare(String(a.actualizado)))[0];
+    if (copia) { use(copia); renderAll(); }
+    let firma = copia ? JSON.stringify([copia.hojas, copia.fotos]) : '', primera = !copia;
+    const enVivo = async () => {
+      try {
+        const j = await (await fetch(FUENTE, { redirect: 'follow' })).json();
+        if (!j || !j.hojas) return;
+        try { localStorage.setItem('avk-datos', JSON.stringify(j)); } catch (e) {}
+        const f = JSON.stringify([j.hojas, j.fotos]); if (f === firma) return;
+        firma = f; use(j); if (!primera) renderAll();
+      } catch (e) {}
+    };
+    const inicial = enVivo();
+    setInterval(() => { if (!document.hidden) enVivo(); }, 120000);
+    if (!copia) { await inicial; primera = false; }   // con copia, el mapa y los links directos no esperan a la hoja
   }
   if (!ok) try {
     const r = await fetch(EXCEL + '?v=' + Date.now(), { cache: 'no-store' });
