@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://avakiangrupoinmobiliario.vercel.app/sitemap.xml

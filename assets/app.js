@@ -174,7 +174,7 @@ const img = (src, alt, eager, w = 1600) => `<img decoding="async" src="${esc(siz
 function applyConfig() {
   const c = DATA.cfg;
   $$('[data-cfg]').forEach(el => { const v = c[el.dataset.cfg]; if (v) el.textContent = v; });
-  if (c.nombre) document.title = `${c.nombre} · ${c.eslogan || 'Grupo Inmobiliario'} en Tijuana`;
+  if (c.nombre) document.title = `${c.nombre} ${c.eslogan || 'Grupo Inmobiliario'} en Tijuana | Casas y departamentos`;
   const wa = (c.whatsapp || '').replace(/\D/g, '');
   const items = [
     wa && ['WhatsApp', `<a href="https://wa.me/${wa}" target="_blank" rel="noopener">+${esc(wa)}</a>`],
